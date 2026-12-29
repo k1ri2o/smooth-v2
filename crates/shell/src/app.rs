@@ -2625,7 +2625,7 @@ impl App {
         } else {
             monitor
         };
-        let island = panel_owner(&what).unwrap_or(if matches!(what, What::Windows(_)) { Island::Apps } else { Island::Pill });
+        let island = panel_owner(&what).unwrap_or(Island::Pill);
         // When a nested Quick page opens, keep the original trigger, even
         // when the panel was launched from the tray instead of Status.
         let prior = self.shown.panel.as_ref().filter(|p| p.continues(monitor, &what) && from.is_none());

@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "desktop-bar-compose"
-version = "0.11.8"
+version = "0.11.9"
 dependencies = [
  "desktop-bar-motion",
  "desktop-bar-shapes",
@@ -15,7 +15,7 @@ dependencies = [
 
 [[package]]
 name = "desktop-bar-core"
-version = "0.11.8"
+version = "0.11.9"
 dependencies = [
  "desktop-bar-shapes",
  "serde",
@@ -25,11 +25,11 @@ dependencies = [
 
 [[package]]
 name = "desktop-bar-motion"
-version = "0.11.8"
+version = "0.11.9"
 
 [[package]]
 name = "desktop-bar-platform"
-version = "0.11.8"
+version = "0.11.9"
 dependencies = [
  "desktop-bar-core",
  "serde_json",
@@ -40,14 +40,14 @@ dependencies = [
 
 [[package]]
 name = "desktop-bar-shapes"
-version = "0.11.8"
+version = "0.11.9"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "desktop-bar-shell"
-version = "0.11.8"
+version = "0.11.9"
 dependencies = [
  "desktop-bar-compose",
  "desktop-bar-core",

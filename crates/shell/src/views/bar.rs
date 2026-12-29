@@ -719,6 +719,13 @@ pub fn dock_slot(st: &State, monitor: isize) -> f32 {
     dock_metrics(st, width).0
 }
 
+/// Bring the buttons closer before using More. Never shrink the artwork,
+/// crowd large icons or enlarge a dock already set to Compact.
+pub fn panel_min_slot(st: &State, monitor: isize) -> f32 {
+    let (slot, icon) = dock_metrics(st, st.cfg.bar.plan(st.display_key(monitor)).width(Island::Apps));
+    (slot - 8.).max(34.).max(icon + 6.).min(slot)
+}
+
 pub(super) fn dock_metrics(st: &State, width: Width) -> (f32, f32) {
     let step = match width {
         Width::Small => -1.0,
@@ -743,6 +750,7 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
     let c = f.c;
     let plan = st.cfg.bar.plan(st.display_key(ctx.monitor));
     let (slot, icon) = dock_metrics(st, plan.width(Island::Apps));
+    let slot = st.dock.panel_slot(ctx.monitor).unwrap_or(slot);
     let tasks = st.tasks_on(ctx.monitor);
     let items = st.cfg.dock.project(&tasks);
     let overflow = ctx.apps < items.len();

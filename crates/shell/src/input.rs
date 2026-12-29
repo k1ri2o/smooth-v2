@@ -384,6 +384,9 @@ impl App {
                     self.cancel(Tick::Unhover);
                     self.after(Tick::Tip, 60);
                 }
+                // Preview pages share a frame with Apps, but a different
+                // pinned icon without windows must still dismiss the preview.
+                (None, Some(What::Windows(_))) if !matches!(hit, Some((_, Slot::Pop, _))) => self.after(Tick::Unhover, 260),
                 _ if over_it => self.cancel(Tick::Unhover),
                 _ => self.after(Tick::Unhover, 260),
             }

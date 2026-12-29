@@ -1,5 +1,13 @@
 # Changes
 
+## 0.11.9
+
+Modified on 2026-12-29 from version 0.11.8.
+
+- **Floating panels** now controls how panels open on both Windows 10 and 11, even when the bar is full. Turn it on to keep panels separate.
+- With floating off, the bar first narrows the gaps between app icons. Extra apps remain available in **More apps**. Closing the panel restores the usual spacing and scroll position on that display.
+- When the row is too narrow, panels unfold from the bar toward the desktop. This works at either screen edge and respects reduced motion.
+
 ## 0.11.8
 
 Modified on 2026-12-28 from version 0.11.7.

@@ -768,7 +768,8 @@ impl Page {
     }
 }
 
-struct DockFrame {
+struct JoinedFrame {
+    start: bool,
     dock: Shape,
     panel: Shape,
     open: Shape,
@@ -783,8 +784,8 @@ pub struct Surface {
     pub swapped: bool,
     pub glass: Glass,
     pub page: Page,
-    /// Present only while Start extends this app strip, including its retreat.
-    joined: Option<Box<DockFrame>>,
+    /// One backdrop for the source buttons and attached page, including its retreat.
+    joined: Option<Box<JoinedFrame>>,
     old: Vec<(Page, Instant)>,
     /// Where it is or is heading, in units of the interface.
     pub rect: Rect,
@@ -808,16 +809,16 @@ impl Surface {
     fn shape(&self, cx: &Cx, r: Rect) -> Shape {
         Shape { rect: px(r, cx.scale), radius: views::radius(&self.what, r.h) * cx.scale }
     }
-    /// Never resize the icon page. The shared frame is attached under it
+    /// Keep the original buttons. The shared frame is attached under them
     /// so it follows the bar through fullscreen, auto-hide and display changes.
-    pub fn extend_dock(&mut self, cx: &Cx, style: &GlassStyle, body: Option<Rect>, dismiss: bool) -> Result<bool> {
+    pub fn extend_bar(&mut self, cx: &Cx, style: &GlassStyle, body: Option<(&What, Rect)>, dismiss: bool, continuing: bool) -> Result<bool> {
         let dock = self.shape(cx, self.rect);
-        let Some(body) = body else {
+        let Some((what, body)) = body else {
             if let Some(f) = &mut self.joined {
                 // The backdrop follows horizontal motion of the strip. Its
                 // clipping path stays in the original coordinate system.
                 let same_strip = f.dock.rect.w == dock.rect.w && f.dock.rect.h == dock.rect.h && f.dock.rect.y == dock.rect.y;
-                if dismiss && !cx.motion.reduced && same_strip {
+                if dismiss && !cx.motion.reduced && same_strip && matches!(self.what, What::Island(_)) {
                     if f.remove_at.is_none() {
                         f.glass.move_to(f.dock, cx.motion.retreat())?;
                         let now = Instant::now();
@@ -829,29 +830,45 @@ impl Surface {
             }
             return Ok(false);
         };
-        let panel = Shape { rect: px(body, cx.scale), radius: views::radius(&What::Start, body.h) * cx.scale };
+        let start = *what == What::Start;
+        let panel = Shape { rect: px(body, cx.scale), radius: views::radius(what, body.h) * cx.scale };
         if let Some(f) = self.joined.as_mut().filter(|f| f.dock == dock && f.panel == panel) {
+            f.start = start;
             if f.remove_at.take().is_some() {
                 // A quick reversal continues the existing spring in place.
                 f.glass.move_to(f.open, cx.motion.panel())?;
             }
             return Ok(true);
         }
+        // Live rows can change a panel's height. Rebuild the outline from
+        // its current position so a refresh does not replay the opening.
+        let from = self.joined.as_ref().filter(|f| continuing && f.dock == dock && f.remove_at.is_none()).map(|f| f.glass.shape(Instant::now()));
         self.restore_dock()?;
         // A lost composition device must not leave the two pages transparent.
-        let Ok(glass) = self.glass.joined(style, &cx.st.pal, dock, panel, cx.motion) else {
+        let Ok(glass) = self.glass.joined(style, &cx.st.pal, dock, panel, from, cx.motion) else {
             return Ok(false);
         };
-        self.joined = Some(Box::new(DockFrame { dock, panel, open: glass.target(), glass, remove_at: None }));
+        self.joined = Some(Box::new(JoinedFrame { start, dock, panel, open: glass.target(), glass, remove_at: None }));
         self.glass.skin(false)?;
         Ok(true)
     }
-    pub fn restore_dock(&mut self) -> Result<()> {
+    pub fn yield_start(&mut self) -> Result<()> {
+        if self.joined.as_ref().is_some_and(|f| f.start) {
+            self.restore_dock()?;
+        }
+        Ok(())
+    }
+
+    fn restore_dock(&mut self) -> Result<()> {
         if let Some(f) = self.joined.take() {
             self.glass.skin(true)?;
             self.glass.root.Children()?.Remove(&f.glass.root)?;
         }
         Ok(())
+    }
+    /// A retiring frame may still need to yield to a different layout.
+    pub fn has_frame(&self) -> bool {
+        self.joined.is_some()
     }
     pub fn has_dock_frame(&self) -> bool {
         self.joined.as_ref().is_some_and(|f| f.remove_at.is_none())

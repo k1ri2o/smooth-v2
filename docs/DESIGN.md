@@ -47,10 +47,14 @@ the same refresh. On a local switch, the old island retreats while the next one 
 popup can keep one empty backdrop below the row until its fade ends. Detach both page layers and
 all old hit targets immediately. A monitor change or fullscreen suspension clears that backdrop.
 
-Windows 10 uses separate panels. Windows 11 honors the floating panel preference. Compute the closed row
-first. An inline widget can expand in its own surface or use the space next to a joined group. If it cannot
-fit without hiding other buttons, place the panel beyond the resting edge of the row. Keep the chosen
-layout through nested navigation, title changes and search. Hit testing uses the same final surfaces.
+On both Windows versions the floating preference decides placement. Compute the closed row first.
+For in-bar panels, reserve space in the owner's slot or alongside its group. Take any shortfall from
+the app strip by tightening button spacing, then by moving whole buttons into More apps. Keep a
+separate viewport on that display until dismissal. Never resize the artwork or overwrite the plan.
+When even Start and More cannot fit beside the panel, unfold a joined frame toward the desktop
+without moving the row. A hidden trigger falls back to the central visible island on that display.
+Keep the chosen geometry through nested navigation, title changes and search. Use the same
+coordinates for painting, input and the pointer leave timer.
 
 Bottom menus share an input origin while switching. Size the invisible input window for the Start grid
 or the tallest menu opened in this sequence. Limit the extra height on short displays. Only the active

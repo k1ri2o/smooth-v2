@@ -47,9 +47,23 @@ pub enum Action {
     Ungroup(String),
 }
 
+/// A panel borrows space on one display only. Keep the original scroll
+/// position and partial wheel step intact until the normal row returns.
+#[derive(Default)]
+struct DockView {
+    normal: Viewport,
+    temporary: Option<(f32, Viewport)>,
+}
+
+impl DockView {
+    fn active(&mut self) -> &mut Viewport {
+        self.temporary.as_mut().map_or(&mut self.normal, |(_, v)| v)
+    }
+}
+
 #[derive(Default)]
 pub struct DockState {
-    views: RefCell<HashMap<isize, Viewport>>,
+    views: RefCell<HashMap<isize, DockView>>,
     pub page: Page,
     pub checked: HashSet<String>,
     pub candidates: Vec<String>,
@@ -58,12 +72,31 @@ pub struct DockState {
 }
 
 impl DockState {
+    pub fn panel_slot(&self, screen: isize) -> Option<f32> {
+        self.views.borrow().get(&screen)?.temporary.as_ref().map(|(slot, _)| *slot)
+    }
+
+    /// Called only for the committed layout, never for a trial measurement.
+    pub fn set_panel_slot(&self, screen: isize, slot: Option<f32>) -> bool {
+        if self.panel_slot(screen) == slot {
+            return false;
+        }
+        let mut views = self.views.borrow_mut();
+        let view = views.entry(screen).or_default();
+        match (&mut view.temporary, slot) {
+            (_, None) => view.temporary = None,
+            (Some((pitch, _)), Some(next)) => *pitch = next,
+            (None, Some(next)) => view.temporary = Some((next, view.normal.clone())),
+        }
+        true
+    }
+
     pub fn view(&self, screen: isize, items: &[Item], slots: usize, active: isize) -> Range<usize> {
-        self.views.borrow_mut().entry(screen).or_default().view(items, slots, active)
+        self.views.borrow_mut().entry(screen).or_default().active().view(items, slots, active)
     }
 
     pub fn wheel(&mut self, screen: isize, count: usize, slots: usize, delta: i32) -> bool {
-        self.views.get_mut().entry(screen).or_default().wheel(count, slots, delta)
+        self.views.get_mut().entry(screen).or_default().active().wheel(count, slots, delta)
     }
 
     fn reset(&mut self) {
@@ -306,6 +339,31 @@ mod tests {
         let malformed = [Shortcut { id: link.id.clone(), program: "arbitrary.cmd".into(), ..Default::default() }];
         assert_eq!(candidates(&pins, &[local]), ["Editor"]);
         assert!(candidates(&malformed, &[link]).is_empty());
+    }
+    #[test]
+    fn temporary_spacing_preserves_the_normal_view_and_partial_scroll_on_each_screen() {
+        let mut st = example();
+        let tasks: Vec<_> = (0..30).map(|i| Task { id: i.to_string(), windows: vec![i + 1], pinned: true }).collect();
+        let rows = st.cfg.dock.project(&tasks);
+        assert_eq!(st.dock.view(1, &rows, 10, 30), 20..30);
+        assert!(st.dock.wheel(1, rows.len(), 10, 300));
+        assert_eq!(st.dock.view(1, &rows, 10, 30), 18..28);
+        assert!(st.dock.set_panel_slot(1, Some(34.)));
+        assert!(!st.dock.set_panel_slot(1, Some(34.)));
+        assert_eq!(st.dock.view(1, &rows, 4, 30), 26..30);
+        assert!(st.dock.wheel(1, rows.len(), 4, 60));
+        assert_eq!(st.dock.view(1, &rows, 4, 30), 25..29);
+        assert!(st.dock.set_panel_slot(1, Some(36.)));
+        assert_eq!(st.dock.view(1, &rows, 4, 30), 25..29);
+        assert_eq!(st.dock.panel_slot(2), None);
+        assert_eq!(st.dock.view(2, &rows, 10, 1), 0..10);
+        assert!(st.dock.set_panel_slot(2, Some(34.)));
+        assert!(st.dock.set_panel_slot(1, None));
+        assert_eq!(st.dock.panel_slot(2), Some(34.));
+        assert_eq!(st.dock.view(1, &rows, 10, 30), 18..28);
+        assert!(st.dock.wheel(1, rows.len(), 10, 60));
+        assert_eq!(st.dock.view(1, &rows, 10, 30), 17..27);
+        assert_eq!(st.dock.view(1, &rows, 10, 4), 3..13);
     }
     #[test]
     fn scrolling_is_per_screen() {

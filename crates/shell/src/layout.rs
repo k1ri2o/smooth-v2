@@ -94,9 +94,12 @@ pub struct Row {
     pub places: Vec<(Island, Rect)>,
     /// A dedicated island can turn into its own panel.
     pub expanded: Option<Island>,
-    /// Shared surfaces (the dock, tray and widget groups) keep their buttons.
-    /// Start uses the inner edge of the dock. Other shared panels use its lane.
+    /// Separate input page, either in a shared lane or joined to its inner edge.
     pub adjacent: Option<Rect>,
+    /// Source of a continuous backdrop. The page and its buttons stay independent.
+    pub attached: Option<Island>,
+    /// The app strip borrows a narrower slot only for this opening.
+    pub compact_slot: Option<f32>,
 }
 
 /// The dock and a joined group remain single items for lane alignment.
@@ -126,7 +129,7 @@ impl Row {
         };
         for (i, r) in &mut self.places {
             if *i == Island::Apps {
-                let slot = bar::dock_slot(st, ctx.monitor);
+                let slot = self.compact_slot.unwrap_or_else(|| bar::dock_slot(st, ctx.monitor));
                 ctx.apps = fit_apps(bar::dock_count(st, ctx.monitor), slot, 10.0 + slot, r.w + 0.001);
             }
             if Some(*i) == self.expanded {
@@ -147,25 +150,59 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, request: Option<(Island, 
 /// opening it cannot move a button, compact a widget or change overflow.
 pub fn start_row(st: &State, sh: &Shared, ctx: &mut Ctx, size: (f32, f32)) -> Row {
     let mut row = islands(st, sh, ctx, None);
-    if st.win11 && !st.cfg.bar.floating_panels {
-        row.adjacent = start_body(&row.places, *ctx, st.cfg.bar.edge, size);
+    if !st.cfg.bar.floating_panels {
+        row.attach(*ctx, st.cfg.bar.edge, Island::Apps, size, true);
     }
     row
 }
 
-fn start_body(places: &[(Island, Rect)], ctx: Ctx, edge: Edge, (preferred, height): (f32, f32)) -> Option<Rect> {
-    let app = places.iter().find(|(i, _)| *i == Island::Apps)?.1;
-    let limit = preferred.min(ctx.w - 2. * MARGIN).max(1.);
-    let width = app.w.clamp(420_f32.min(limit), limit);
-    // Keep the launcher at the leading end of a long row. A short row
-    // flares out symmetrically unless it is pinned to a display edge.
-    let x = (app.x - (width - app.w).max(0.) * 0.5).clamp(MARGIN, (ctx.w - MARGIN - width).max(MARGIN));
+impl Row {
+    /// On a narrow display, unfold away from the row using one outline.
+    /// A keyboard shortcut can outlive its hidden button. In that case use
+    /// the centre of this display's row, never a coordinate from another one.
+    fn attach(&mut self, ctx: Ctx, edge: Edge, lead: Island, (preferred, height): (f32, f32), start: bool) {
+        let limit = preferred.min(ctx.w - 2. * MARGIN).max(1.);
+        let button = self.places.iter().find(|(i, _)| *i == lead).or_else(|| self.places.iter().min_by(|a, b| (a.1.cx() - ctx.w / 2.).abs().total_cmp(&(b.1.cx() - ctx.w / 2.).abs())));
+        let Some(&(i, bar)) = button else {
+            // Even with every button hidden, the keyboard page grows from the edge.
+            let h = height.min(ctx.h - MARGIN).max(1.);
+            self.adjacent = Some(rect((ctx.w - limit) / 2., if edge == Edge::Bottom { ctx.h - h } else { 0. }, limit, h));
+            return;
+        };
+        self.attached = Some(i);
+        let grid = start && i == Island::Apps;
+        let width = if grid { bar.w.clamp(420_f32.min(limit), limit) } else { limit };
+        let center = if grid { bar.cx().min(bar.x + width / 2.) } else { bar.cx() };
+        self.adjacent = Some(joined_body(&self.places, ctx, edge, center, (width, height)));
+    }
+}
+
+pub fn joined_body(places: &[(Island, Rect)], ctx: Ctx, edge: Edge, center: f32, (width, height): (f32, f32)) -> Rect {
+    let x = (center - width / 2.).clamp(MARGIN, (ctx.w - MARGIN - width).max(MARGIN));
     let bottom = edge == Edge::Bottom;
     let depth = |r: Rect| if bottom { ctx.h - r.y } else { r.bottom() };
-    // Only a taller neighbour under a wider menu can affect the seam.
-    let seam = places.iter().filter(|(_, r)| r.x < x + width && r.right() > x).map(|(_, r)| depth(*r)).fold(depth(app), f32::max);
-    let h = height.min(ctx.h - seam - MARGIN);
-    (h > 0.).then(|| rect(x, if bottom { ctx.h - seam - h } else { seam }, width, h))
+    // A wider page can pass under a taller neighbour, including a live notification.
+    let seam = places.iter().filter(|(_, r)| r.x < x + width && r.right() > x).map(|(_, r)| depth(*r)).fold(0., f32::max);
+    let h = height.min(ctx.h - seam - MARGIN).max(1.);
+    rect(x, if bottom { ctx.h - seam - h } else { seam }, width, h)
+}
+
+/// Preserve as many whole buttons as possible, then use the most generous
+/// pitch that fits. Start and More are real slots, including at the last pixel.
+/// Do not touch the closed row if even that minimum cannot fit.
+fn borrow_dock(st: &State, ctx: &mut Ctx, items: &mut [Item<Island>], count: usize, slot: f32, needed: f32) -> Option<f32> {
+    let dock = items.iter_mut().find(|item| item.kind == Island::Apps)?;
+    let room = dock.w - needed;
+    let min = bar::panel_min_slot(st, ctx.monitor);
+    let current = 1 + ctx.apps + usize::from(ctx.apps < count);
+    let buttons = (((room - 10. + 0.001) / min).floor() as usize).min(current);
+    if buttons < 1 + usize::from(count > 0) {
+        return None;
+    }
+    let pitch = ((room - 10.) / buttons as f32).clamp(min, slot);
+    dock.w = 10. + pitch * buttons as f32;
+    ctx.apps = fit_apps(count, pitch, 10. + pitch, dock.w + 0.001);
+    Some(pitch)
 }
 
 fn layout_row(st: &State, sh: &Shared, ctx: &mut Ctx, request: Option<(Island, (f32, f32))>) -> Row {
@@ -229,8 +266,8 @@ fn layout_row(st: &State, sh: &Shared, ctx: &mut Ctx, request: Option<(Island, (
         p.w = pad + slot * (ctx.apps + usize::from(ctx.apps < n)) as f32;
     }
     let total = |items: &[Item<Island>], gap: f32| items.iter().map(|p| p.w).sum::<f32>() + items.len().saturating_sub(1) as f32 * gap;
-    // Fit the closed row first. Start's temporary layout is calculated
-    // independently, without mutating saved widths, order or grouping.
+    // Fit the closed row first. Opening a panel must never change the
+    // saved widths, order, grouping or set of visible widgets.
     if total(&items, gap) > budget + 0.001 {
         gap = 0.0;
     }
@@ -260,21 +297,32 @@ fn layout_row(st: &State, sh: &Shared, ctx: &mut Ctx, request: Option<(Island, (
     }
     let mut shared = None;
     let mut grown = None;
-    if let Some((owner, (width, height))) = request.filter(|_| ctx.apps == n) {
-        let free = budget - total(&items, gap);
-        if let Some(item) = items.iter_mut().find(|p| plan.group(p.kind).contains(&owner)) {
-            let group = plan.group(item.kind);
-            if matches!(owner, Island::Apps | Island::Tray) || group.len() > 1 {
-                // Use the nearer end of a group.
-                if width + gap <= free + 0.001 {
-                    let before = group[..group.len().div_ceil(2)].contains(&owner);
-                    shared = Some(SharedPanel { lead: item.kind, original: item.w, before, width, height });
-                    item.w += width + gap;
-                }
-            } else if width <= item.w + free + 0.001 {
-                item.w = width;
-                grown = Some((owner, height));
+    let mut compact_slot = None;
+    let mut attach = None;
+    if let Some((owner, (width, height))) = request {
+        let index = items.iter().position(|p| plan.group(p.kind).contains(&owner));
+        let lead = index.map_or(owner, |k| items[k].kind);
+        // Opening More or a preview must never shrink its own trigger away.
+        if let Some(k) = index.filter(|_| owner != Island::Apps) {
+            let group = plan.group(lead);
+            let separate = owner == Island::Tray || group.len() > 1;
+            let cost = if separate { width + gap } else { width - items[k].w };
+            let missing = cost - (budget - total(&items, gap));
+            if missing > 0.001 {
+                compact_slot = borrow_dock(st, ctx, &mut items, n, slot, missing);
             }
+            if missing <= 0.001 || compact_slot.is_some() {
+                if separate {
+                    let before = group[..group.len().div_ceil(2)].contains(&owner);
+                    shared = Some(SharedPanel { lead, original: items[k].w, before, width, height });
+                } else {
+                    grown = Some((owner, height));
+                }
+                items[k].w += cost;
+            }
+        }
+        if grown.is_none() && shared.is_none() {
+            attach = Some((lead, (width, height)));
         }
     }
     let placed = arrange(&items, &plan, ctx.w, gap);
@@ -304,7 +352,11 @@ fn layout_row(st: &State, sh: &Shared, ctx: &mut Ctx, request: Option<(Island, (
         // Panels grow away from the edge.
         (p.kind, bounds(p.x, p.w, h))
     };
-    Row { places: placed.into_iter().map(place).collect(), expanded: grown.map(|(i, _)| i), adjacent }
+    let mut result = Row { places: placed.into_iter().map(place).collect(), expanded: grown.map(|(i, _)| i), adjacent, attached: None, compact_slot };
+    if let Some((lead, size)) = attach {
+        result.attach(*ctx, st.cfg.bar.edge, lead, size, false);
+    }
+    result
 }
 
 #[cfg(test)]
@@ -531,7 +583,7 @@ mod tests {
         }
     }
     #[test]
-    fn shared_panel_fits_exactly_or_preserves_the_entire_closed_row() {
+    fn shared_panels_borrow_only_the_missing_width_and_apps_keep_their_trigger() {
         use Island::*;
         let sh = shared();
         let (mut ctx, mut st) = screen(3600., 900.);
@@ -559,15 +611,22 @@ mod tests {
                             let mut row = islands(&st, &sh, &mut ctx, Some((owner, (width, 500.))));
                             assert_eq!(ctx.apps, count);
                             assert_eq!(row.expanded, None);
-                            if delta < 0. {
-                                assert!(row.adjacent.is_none());
+                            let panel = row.adjacent.expect("a crowded bar must still open in the row");
+                            assert_eq!(panel.w, width);
+                            if owner == Apps {
+                                assert_eq!(row.attached, Some(Apps));
                                 assert_eq!(closed.places, row.places);
+                                let dock = row.places.iter().find(|p| p.0 == Apps).unwrap().1;
+                                assert!(if edge == Edge::Top { panel.y >= dock.bottom() } else { panel.bottom() <= dock.y + 0.001 });
                                 continue;
                             }
-                            let panel = row.adjacent.unwrap();
-                            assert_eq!(panel.w, width);
-                            let columns = |r: &Row| r.places.iter().map(|(i, rect)| (*i, rect.w)).collect::<Vec<_>>();
-                            assert_eq!(columns(&closed), columns(&row));
+                            assert_eq!(row.attached, None);
+                            assert_eq!(row.compact_slot.is_some(), delta < 0.);
+                            for ((i, original), (j, next)) in closed.places.iter().zip(&row.places) {
+                                assert_eq!(i, j);
+                                let expected = if *i == Apps { original.w + delta.min(0.) } else { original.w };
+                                assert!((next.w - expected).abs() < 0.001);
+                            }
                             assert!(panel.x >= MARGIN - 0.001 && panel.right() <= ctx.w - MARGIN + 0.001);
                             assert!(row.places.iter().all(|(_, r)| r.right() <= panel.x + 0.001 || r.x >= panel.right() - 0.001));
                             let lane = row.places.iter().find(|p| p.0 == if owner == Apps { Apps } else { Disk }).unwrap().1;
@@ -586,6 +645,67 @@ mod tests {
                                 assert_eq!(ctx.apps, count);
                             }
                         }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn tight_rows_use_spacing_then_more_then_a_joined_page_without_changing_the_plan() {
+        use desktop_bar_core::arrange::Width;
+        use Island::*;
+        let sh = shared();
+        let (mut ctx, mut st) = screen(1600., 1000.);
+        st.cfg.bar.floating_panels = false;
+        st.cfg.bar.order = vec![Pill, Apps, ShowDesktop];
+        st.tasks = (0..12).map(|i| desktop_bar_core::tasks::Task { id: i.to_string(), windows: vec![], pinned: true }).collect();
+        for size in [Size::Veyqn, Size::Small, Size::Normal, Size::Large, Size::Larger] {
+            st.cfg.general.size = size;
+            for width in [Width::Small, Width::Normal, Width::Large] {
+                let mut plan = st.cfg.bar.plan("");
+                plan.set_width(Apps, width);
+                st.cfg.bar.save_plan("", plan);
+                for compact in [false, true] {
+                    st.cfg.dock.compact = compact;
+                    let slot = bar::dock_slot(&st, ctx.monitor);
+                    let min = bar::panel_min_slot(&st, ctx.monitor);
+                    assert!(min <= slot && min >= slot - 8.);
+                    for edge in [Edge::Top, Edge::Bottom] {
+                        st.cfg.bar.edge = edge;
+                        let config = st.cfg.clone();
+                        let closed = islands(&st, &sh, &mut ctx, None);
+                        assert_eq!(ctx.apps, 12);
+                        let dock = |row: &Row| row.places.iter().find(|p| p.0 == Apps).unwrap().1;
+                        let available = ctx.w - 2. * MARGIN - closed.places.iter().find(|p| p.0 == ShowDesktop).unwrap().1.w - 2. * st.cfg.bar.plan("").gap as f32;
+                        for room in [dock(&closed).w, 10. + min * 13., 10. + min * 13. - 0.05, 10. + min * 6., 10. + min * 2., 10. + min * 2. - 0.05] {
+                            let width = available - room;
+                            let request = Some((Pill, (width, 520.)));
+                            let mut row = islands(&st, &sh, &mut ctx, request);
+                            let slots = ((room - 10. + 0.001) / min).floor() as usize;
+                            if slots < 2 {
+                                assert_eq!(row.attached, Some(Pill));
+                                assert!(row.adjacent.is_some() && row.expanded.is_none() && row.compact_slot.is_none());
+                                assert_eq!(row.places, closed.places);
+                            } else {
+                                assert_eq!(row.expanded, Some(Pill));
+                                assert!(row.adjacent.is_none() && row.attached.is_none());
+                                assert_eq!(ctx.apps, if slots >= 13 { 12 } else { slots - 2 });
+                                let pitch = row.compact_slot.unwrap_or(slot);
+                                assert!((min..=slot).contains(&pitch));
+                                assert!(dock(&row).w <= room + 0.001);
+                                let buttons = 1 + ctx.apps + usize::from(ctx.apps < 12);
+                                assert!((dock(&row).w - 10. - buttons as f32 * pitch).abs() < 0.001);
+                            }
+                            let count = ctx.apps;
+                            let saved = row.places.clone();
+                            row.update(&st, &mut ctx, request);
+                            assert_eq!(row.places, saved);
+                            assert_eq!(ctx.apps, count);
+                            assert_eq!(islands(&st, &sh, &mut ctx, None).places, closed.places);
+                            assert_eq!(ctx.apps, 12);
+                        }
+                        assert_eq!(st.cfg, config);
                     }
                 }
             }
@@ -778,9 +898,17 @@ mod tests {
                             if zone == Zone::Left {
                                 assert_eq!(pin.1.x, MARGIN);
                             }
-                            if grown.is_some() {
-                                assert_eq!(expanded, None);
-                                assert_eq!(v, islands(&st, &sh, &mut ctx, None).places);
+                            if let Some((owner, size)) = grown {
+                                let remaining = ctx.apps;
+                                let closed = islands(&st, &sh, &mut ctx, None).places;
+                                assert_eq!(v.len(), closed.len());
+                                if let Some(lead) = expanded {
+                                    assert_eq!(owner, lead);
+                                    assert_eq!(v.iter().find(|p| p.0 == lead).unwrap().1.w, size.0);
+                                    assert!(remaining <= ctx.apps);
+                                } else {
+                                    assert_eq!(v, closed);
+                                }
                             } else {
                                 let apps = v.iter().find(|p| p.0 == Apps).unwrap();
                                 assert_eq!(apps.1.w, bar::size(&st, &sh, ctx, Apps).0);

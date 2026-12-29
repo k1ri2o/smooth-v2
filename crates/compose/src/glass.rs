@@ -261,7 +261,7 @@ impl Glass {
 
     /// Grow the existing strip vertically. Only unequal widths need a
     /// custom silhouette. Its rim is revealed by the same animated clip.
-    pub fn joined(&self, style: &GlassStyle, pal: &Palette, dock: Shape, page: Shape, motion: Motion) -> Result<Glass> {
+    pub fn joined(&self, style: &GlassStyle, pal: &Palette, dock: Shape, page: Shape, from: Option<Shape>, motion: Motion) -> Result<Glass> {
         let size = self.rim.Size()?;
         let frame = Self::new(&self.gfx, (size.X, size.Y))?;
         let (a, b) = (dock.rect, page.rect);
@@ -284,7 +284,7 @@ impl Glass {
         }
         frame.style(style, pal)?;
         frame.follow_dock(Some(self))?;
-        frame.move_to(dock, None)?;
+        frame.move_to(from.unwrap_or(dock), None)?;
         frame.move_to(Shape { rect: bounds, radius }, motion.panel())?;
         frame.show()?;
         self.root.Children()?.InsertAtBottom(&frame.root)?;

@@ -117,7 +117,7 @@ impl Item<'_> {
 
 /// One display's viewport. A deliberate wheel scroll survives repaints and
 /// background icon loads. Only a new foreground task or a resize recentres it.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Viewport {
     first: usize,
     capacity: usize,

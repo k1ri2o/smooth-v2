@@ -1,5 +1,13 @@
 # Changes
 
+## 0.11.10
+
+Modified on 2026-12-30 from version 0.11.9.
+
+- Minimize toward the app’s button on a top or bottom bar, including when you click the window’s own minimize button. Restore follows the reverse path.
+- Grouped apps use their folder. Apps outside the visible strip use **More apps**. The destination follows the layout and scaling of each display.
+- Windows still controls animation speed and reduced motion. The original Windows taskbar keeps its own animations when Desktop Bar is running alongside it.
+
 ## 0.11.9
 
 Modified on 2026-12-29 from version 0.11.8.

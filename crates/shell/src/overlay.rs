@@ -1813,6 +1813,7 @@ mod tests {
         let gfx = Gfx::new()?;
         widget_panels(&gfx)?;
         crowded_panels(&gfx)?;
+        crate::minimize::tests::rendered_targets(&gfx)?;
         let look = desktop_bar_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "fr", accent: None };
         let mut st = State::new(Default::default(), look);
         st.cfg.home.media = true;
@@ -2184,7 +2185,7 @@ mod tests {
         st.cfg.bar.order = vec![Status, Pill, Apps, ShowDesktop];
         for (count, scale, narrow) in [(22, 1., false), (28, 1., false), (80, 1.25, false), (80, 2., true)] {
             let m = Monitor { id: 12, name: "Busy".into(), x: -1920, y: 0, w: if narrow { 1440 } else { 1920 }, h: 1080, scale, primary: false };
-            st.tasks = (0..count).map(|i| desktop_bar_core::tasks::Task { id: format!("App {i}"), windows: vec![], pinned: true }).collect();
+            st.tasks = (0..count).map(|i| desktop_bar_core::tasks::Task { id: format!("App {i}"), windows: vec![i as isize + 1], pinned: true }).collect();
             for (edge, reduced) in [Edge::Top, Edge::Bottom].into_iter().flat_map(|e| [false, true].map(|r| (e, r))) {
                 st.cfg.bar.edge = edge;
                 st.cfg.bar.floating_panels = false;
@@ -2248,6 +2249,13 @@ mod tests {
                     assert!(button(&ui, What::Start).is_some());
                     let spots = &dock.page.out.spots;
                     assert_eq!(spots.len(), 1 + ui.ctx.apps + usize::from(ui.ctx.apps < count));
+                    // A compact panel borrows slots. Every task should still
+                    // minimize into its current button or the overflow menu.
+                    assert_eq!(dock.page.out.minimize.len(), count);
+                    for &(hwnd, icon) in &dock.page.out.minimize {
+                        let target = button(&ui, What::Windows(format!("App {}", hwnd - 1))).or_else(|| button(&ui, more.clone())).unwrap();
+                        assert!(target.contains(dock.rect.x + icon.cx(), dock.rect.y + icon.cy()));
+                    }
                     for spot in spots {
                         let r = spot.r.offset(dock.rect.x, dock.rect.y);
                         assert!(r.x >= dock.rect.x && r.right() <= dock.rect.right() + 0.01);

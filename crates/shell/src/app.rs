@@ -653,6 +653,8 @@ impl App {
                 let _ = s.present(&self.st, self.motion, &self.shown, topic::ALL);
             }
         }
+        let replacing = !self.run.trial && self.st.cfg.general.replace_taskbar && self.explorer.is_some();
+        crate::minimize::publish(self.host, &self.st, &self.screens, replacing);
         let wanted: Vec<String> = self.st.wanted.borrow_mut().drain().collect();
         self.take_off();
         if std::mem::take(&mut self.reveal) {

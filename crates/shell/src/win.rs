@@ -1,5 +1,5 @@
-//! Windows and their messages. A window procedure only writes down what happened; the program
-//! reads it later, so nothing is ever called back in the middle of something else.
+//! Windows and their messages. Queue changes for the main loop. Answer
+//! synchronous requests from snapshots without re-entering the app.
 use desktop_bar_platform::util::{hwnd, id};
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
@@ -302,6 +302,10 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
             // ABN_FULLSCREENAPP (2) and friends: look at the windows again.
             STRIP if w.0 == 1 => push(Ev::Strip),
             STRIP => push(Ev::Shell(4, 0)),
+            // This is a synchronous output parameter, never a window handle.
+            _ if m == shell && shell != 0 && w.0 == HSHELL_GETMINRECT as usize => {
+                return if STOPPING.get() { LRESULT(0) } else { crate::minimize::reply(me, l) };
+            }
             _ if m == shell && shell != 0 => push(Ev::Shell(w.0 as u32, l.0)),
             _ if m == explorer && explorer != 0 => push(Ev::Explorer),
             _ if m == call && call != 0 => {

@@ -822,7 +822,9 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
                     ui.p.fill_gradient(rect(x, r.y + 5.0, 9.0, r.h - 10.0), 2.0, &stops, true);
                 }
             }
-            ui.out.sprites.push(Sprite { key: key.clone(), r: r.center(icon, icon).offset(0.0, -1.0).inset(-ICON_PAD, -ICON_PAD), draw, badge, magnify: true });
+            let image = r.center(icon, icon).offset(0.0, -1.0);
+            crate::minimize::record(&mut ui.out.minimize, item, image);
+            ui.out.sprites.push(Sprite { key: key.clone(), r: image.inset(-ICON_PAD, -ICON_PAD), draw, badge, magnify: true });
             if windows > 0 {
                 let w = if on {
                     16.0
@@ -846,9 +848,13 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
         f.add(slot, |ui, r| {
             let hidden = items[..visible.start].iter().chain(&items[visible.end..]);
             let alert = hidden.clone().any(|item| item.any(|t| st.alert(t)));
-            let badge = hidden.fold(Badge::None, |b, item| b.combine(st.badge(item)));
+            let more = r.center(20.0, 20.0);
+            let badge = hidden.fold(Badge::None, |b, item| {
+                crate::minimize::record(&mut ui.out.minimize, item, more);
+                b.combine(st.badge(item))
+            });
             ui.p.icon(g::MORE, r, 16.0, if alert { c.warn } else { c.dim });
-            draw_badge(ui.p, &c, badge, r.center(20.0, 20.0));
+            draw_badge(ui.p, &c, badge, more);
             ui.spot(r, &badge.label(tr("More apps")), 11.0, crate::dock::Page::All.action()).tip = Some(badge.label(tr("Show all apps")));
         });
     }

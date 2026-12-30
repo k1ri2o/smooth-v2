@@ -171,6 +171,8 @@ pub enum ScrollContent {
 #[derive(Default, Clone)]
 pub struct Out {
     pub spots: Vec<Spot>,
+    /// Window handles and their actual app, folder or overflow icon on this surface.
+    pub minimize: Vec<(isize, Rect)>,
     /// Where the scrolled part goes and how tall it is.
     pub body: Option<(Rect, f32)>,
     pub content: ScrollContent,

@@ -20,6 +20,7 @@ mod jobs;
 mod key_task;
 mod landing;
 mod layout;
+mod minimize;
 mod overlay;
 mod panel_leave;
 mod pick;

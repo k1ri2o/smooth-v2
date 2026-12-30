@@ -149,6 +149,12 @@ fn process_aumid(pid: u32) -> Option<String> {
         r.is_ok().then(|| text(&b))
     }
 }
+/// A Store app can have a frame owned by another process. Match the
+/// identity used by the window list, including after handle reuse.
+pub fn same_owner(h: HWND, expected: u32) -> bool {
+    let actual = pid(h);
+    actual != 0 && (actual == expected || class(h) == "ApplicationFrameWindow" && owner_pid(h, "ApplicationFrameWindow") == expected)
+}
 fn owner_pid(h: HWND, class: &str) -> u32 {
     // A Store application's inner window may appear after its frame or move between frames.
     if class == "ApplicationFrameWindow" {

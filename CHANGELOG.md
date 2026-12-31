@@ -1,9 +1,11 @@
 # Changes
 
-## Unreleased
+## 0.11.11
 
-- The AI limits panel shows how old the numbers of an account are after one minute instead of 30.
-- Added a **Refresh** button to the AI limits panel when Claude is listed. It opens Claude's usage page in the browser, where the numbers are live. The bar still reads only saved numbers and never signs in.
+Modified on 2026-12-31 from version 0.11.10.
+
+- **AI limits** now shows “Last seen” for each account once its saved reading is one minute old. Previously the label appeared after 30 minutes.
+- When Claude is listed, **Refresh** opens Claude’s usage page in your browser. Desktop Bar still reads saved values locally. The button leaves the bar’s readings unchanged and does not sign you in.
 
 ## 0.11.10
 

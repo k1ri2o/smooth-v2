@@ -186,6 +186,8 @@ These features start **off**. Open **Settings → Privacy** for the main switche
 
 Login code suggestions are temporary. When you copy a suggested code, Desktop Bar places it on the Windows clipboard with flags requesting exclusion from history and cloud sync.
 
+The AI limits panel reads saved numbers, so they can be older than the ones Claude shows. The Claude app writes its file only now and then. Opening the panel reads the file again. **Refresh** opens Claude's usage page in your browser and does not change the numbers on the bar. Desktop Bar never uses your Claude sign-in.
+
 Selecting **AI limits → Claude Code** replaces the Claude Code status line with a local Desktop Bar command. The command saves usage percentages and reset times for the five-hour and seven-day windows. Disconnecting or uninstalling restores the previous status line if the Desktop Bar command is still in place.
 
 ### Local storage
